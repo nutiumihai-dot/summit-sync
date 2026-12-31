@@ -30,6 +30,12 @@ class XiaomiTest {
             assertFalse(u, Xiaomi.allowed(u))
     }
 
+    @Test fun paginaDeConectare_faraJson() {
+        assertEquals("https://account.xiaomi.com/pass/serviceLogin?callback=a%26_json%3Dtrue&sid=passport",
+            Xiaomi.withoutJson("https://account.xiaomi.com/pass/serviceLogin?callback=a%26_json%3Dtrue&_json=true&sid=passport"))
+        assertEquals("https://account.xiaomi.com/x", Xiaomi.withoutJson("https://account.xiaomi.com/x"))
+    }
+
     @Test fun cookies() {
         val c = Xiaomi.parseCookies(listOf("serviceToken=\"a=b/c==\"; Path=/; Secure", "gol=; Path=/", "vechi=EXPIRED; Path=/"))
         assertEquals(mapOf("serviceToken" to "a=b/c=="), c)

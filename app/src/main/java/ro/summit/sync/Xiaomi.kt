@@ -80,7 +80,7 @@ object Xiaomi {
             (u.host.endsWith(".xiaomi.com") || u.host.endsWith(".mi.com"))
     }.getOrDefault(false)
 
-    class Resp(val code: Int, val body: String, val cookies: Map<String, String>, val pragma: String?)
+    class Resp(val code: Int, val body: String, val cookies: Map<String, String>, val pragma: String?, val location: String? = null)
 
     fun parseCookies(h: List<String>): Map<String, String> = h.mapNotNull {
         val kv = it.substringBefore(';'); val i = kv.indexOf('=')
@@ -99,7 +99,7 @@ object Xiaomi {
             val code = c.responseCode
             val body = (if (code >= 400) c.errorStream else c.inputStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
             val set = c.headerFields.entries.filter { it.key?.equals("Set-Cookie", true) == true }.flatMap { it.value }
-            return Resp(code, body, parseCookies(set), c.getHeaderField("Extension-Pragma"))
+            return Resp(code, body, parseCookies(set), c.getHeaderField("Extension-Pragma"), c.getHeaderField("Location"))
         } finally { c.disconnect() }
     }
 
@@ -145,7 +145,18 @@ object Xiaomi {
         val o = loginJson(r, "Pornirea conectării")
         val login = o.optString("loginUrl"); val lp = o.optString("lp")
         if (!allowed(login) || !allowed(lp)) throw XiaomiError("Pornirea conectării: adresă neașteptată")
-        XiaomiChallenge(login, lp, dev, r.cookies + ("deviceId" to dev))
+        XiaomiChallenge(browserUrl(login), lp, dev, r.cookies + ("deviceId" to dev))
+    }
+
+    /** Fără cont deja conectat în browser, Xiaomi redirecționează spre formular cu `_json=true`, care arată date brute în loc de pagină. */
+    private fun browserUrl(login: String): String {
+        val next = runCatching { get(login).location }.getOrNull() ?: return login
+        return withoutJson(next).takeIf { allowed(it) } ?: login
+    }
+
+    fun withoutJson(u: String): String {
+        val i = u.indexOf('?'); if (i < 0) return u
+        return u.substring(0, i + 1) + u.substring(i + 1).split('&').filter { it != "_json=true" }.joinToString("&")
     }
 
     /** Android poate îngheța aplicația cât e browserul în față: conexiunea căzută se reia până la termen. */
