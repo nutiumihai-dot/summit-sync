@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row3.addView(btn("Conectează Xiaomi") { xiaomiConnect() })
         row3.addView(btn("Test cloud") { xiaomiTest() })
-        row3.addView(btn("Deconectează") { XiaomiStore.clear(this); out.text = "Cheia Xiaomi a fost ștearsă de pe telefon." })
+        row3.addView(btn("Deconectează") { XiaomiStore.clear(this); out.text = "Cheia Xiaomi a fost ștearsă de pe telefon. Importul revine la Health Connect." })
         root.addView(row3)
         root.addView(btn("Deschide Health Connect") { openHealthConnect() })
         out = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
@@ -84,19 +84,27 @@ class MainActivity : ComponentActivity() {
 
     private fun runImport(r: ImportReq) {
         pending = null
-        out.text = "Citesc din Health Connect…"
+        val cloud = XiaomiStore.exists(this)
+        out.text = if (cloud) "Citesc din cloudul Xiaomi…" else "Citesc din Health Connect…"
         lifecycleScope.launch {
             val json = try {
-                buildResult(loadInput(this@MainActivity, r.req), r.req, r.cod).also { res ->
+                // conectat la Xiaomi = doar cloudul. La eroare nu trecem pe Health Connect: ar scrie zile „nepurtat” peste cele bune.
+                val inp = if (cloud) loadCloudInput(this@MainActivity, XiaomiStore.load(this@MainActivity) ?: throw XiaomiError("Cheia Xiaomi nu mai poate fi citită.", auth = true), r.req).first
+                    else loadInput(this@MainActivity, r.req)
+                buildResult(inp, r.req, r.cod).also { res ->
+                    res.put("sursa", if (cloud) "cloud" else "hc")
                     // următoarea alarmă din telefon (fără permisiuni): propunere pentru „prima alarmă” în card
                     getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.let { a ->
                         val next = realAlarm(readAlarmLog(this@MainActivity), java.time.Instant.ofEpochMilli(a.triggerTime))
                         res.put("alarma", hm(next, java.time.ZoneId.systemDefault()))
                     }
                 }.toString()
-            } catch (e: Exception) {
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                val why = if (e is XiaomiError) "${e.message}${if (e.auth) " Deschide Summit Sync și apasă „Conectează Xiaomi”." else " Reîncearcă."}"
+                    else if (cloud && e is java.io.IOException) "Nu ajung la cloudul Xiaomi. Verifică internetul și reîncearcă."
+                    else "Eroare la citire: ${e.javaClass.simpleName} ${e.message}"
                 org.json.JSONObject().put("v", 1).put("cod", r.cod).put("verdict", "rosu")
-                    .put("verificari", org.json.JSONObject().put("V0", "Eroare la citire: ${e.javaClass.simpleName} ${e.message}"))
+                    .put("verificari", org.json.JSONObject().put("V0", why))
                     .put("intrebari", org.json.JSONArray()).toString()
             }
             runCatching { File(filesDir, "ultim.json").writeText(json) }
@@ -133,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 val s = Xiaomi.waitLogin(ch)
                 XiaomiStore.save(this@MainActivity, s)
                 report = ""
-                out.text = "Conectat (server ${s.region}). Apasă „Test cloud”."
+                out.text = "Conectat (server ${s.region}). Importul din Summit Building folosește acum cloudul. „Test cloud” arată datele."
             } catch (e: CancellationException) { throw e } catch (e: XiaomiError) {
                 report = ""; out.text = e.message
                 e.confirmUrl?.let { u -> out.append("\nConfirmă pe pagina deschisă, apoi apasă din nou „Conectează Xiaomi”."); runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } }

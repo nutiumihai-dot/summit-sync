@@ -4,7 +4,9 @@ Aplicație Android: citește din Health Connect pașii, somnul și pulsul, le re
 
 APK: https://github.com/nutiumihai-dot/summit-sync/releases/latest/download/summit-sync.apk
 
-Opțional, „Conectează Xiaomi” + „Test cloud” citesc aceleași date direct din cloudul Mi Fitness (API neoficial), pentru zilele când Mi Fitness nu scrie în Health Connect. Deocamdată e doar un raport; importul folosește Health Connect. Internetul e limitat la `*.xiaomi.com` și `*.mi.com`; cheia de sesiune stă criptată pe telefon (Android Keystore).
+După „Conectează Xiaomi”, importul citește brățara direct din cloudul Mi Fitness (API neoficial), iar din Health Connect ia doar pedometrul telefonului. „Deconectează” revine la Health Connect. La o eroare de cloud importul se oprește, nu scrie zile incomplete. Internetul e limitat la `*.xiaomi.com` și `*.mi.com`; cheia de sesiune stă criptată pe telefon (Android Keystore).
+
+Pașii: cloudul îi dă pe minut, separat pentru brățară și telefon (`hlth.gen_*`). Din regulile de unire din `STEP_RULES` se alege cea care reproduce totalurile zilnice din Mi Fitness; restul calculului e același ca pentru Health Connect.
 
 ## Rezultatul (`#hc=<cod>.<payload>`)
 

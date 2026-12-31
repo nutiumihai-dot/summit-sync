@@ -47,7 +47,7 @@ class XiaomiTest {
     @Test fun pasi_minutulDublatNuSeAduna() {
         val b = listOf(st("1", 1800, 100), st("1", 1800, 100), st("1", 1860, 50), st("1", 3600, 7))
         assertEquals(157L, perMinute(b).values.sum())
-        assertEquals(listOf(150L, 7L), stepBlocks(b, true).map { it.count })
+        assertEquals(mapOf(1800L to 150L, 3600L to 7L), mergeSteps(perMinute(b), emptyMap(), "max30"))
         assertTrue(st("hlth.gen_x", 0, 1).phone); assertFalse(b[0].phone)
     }
 
@@ -61,5 +61,36 @@ class XiaomiTest {
         assertEquals(1, s.size)
         assertEquals(listOf(4, 5, 6), s[0].stages.map { it.type })
         assertEquals(1000L, s[0].stages[0].start.epochSecond)
+    }
+
+    @Test fun pasi_reguliDeUnire() {
+        val band = mapOf(0L to 100L, 60L to 20L); val phone = mapOf(0L to 80L, 60L to 50L, 1800L to 30L)
+        assertEquals(mapOf(0L to 130L, 1800L to 30L), mergeSteps(band, phone, "max30"))
+        assertEquals(mapOf(0L to 150L, 1800L to 30L), mergeSteps(band, phone, "max1"))
+        assertEquals(mapOf(0L to 120L, 1800L to 30L), mergeSteps(band, phone, "bratara1"))
+        val z = java.time.ZoneId.of("UTC"); val d = java.time.LocalDate.of(1970, 1, 1)
+        for ((r, n) in mapOf("max30" to 160L, "max1" to 180L, "bratara1" to 150L)) {
+            val m = bestMerge(band, phone, mapOf(d to n), z)
+            assertEquals(r, m.rule); assertEquals(0.0, m.errPct, 0.001); assertEquals(n, m.recs.sumOf { it.count })
+        }
+    }
+
+    /** Zi purtată integral: totalul importat = totalul Mi Fitness, fără să adune încă o dată pedometrul Android. */
+    @Test fun import_dinCloud() {
+        val z = java.time.ZoneId.of("Europe/Bucharest"); val d = java.time.LocalDate.of(2026, 12, 29)
+        val d0 = d.atStartOfDay(z).toInstant().epochSecond; val now = java.time.Instant.ofEpochSecond(d0 + 86400 + 3600)
+        val h = d0 + 12 * 3600
+        val steps = listOf(st("1", h, 1000), st("1", h + 60, 100), st("hlth.gen_a", h + 1800, 500))
+        val hr = (0 until 150).map { Hr(java.time.Instant.ofEpochSecond(d0 + it * 600), 70) }
+        val sm = bestMerge(perMinute(steps.filter { !it.phone }), perMinute(steps.filter { it.phone }), mapOf(d to 1600L), z)
+        val c = CloudData(mapOf("steps" to steps), listOf(xrow(JSONObject().put("sid", "1").put("key", "indoor_riding").put("time", h).put("value",
+            JSONObject().put("start_time", h).put("end_time", h + 1200).toString()))!!), mapOf(d to 1600L), hr, emptyList(), emptyList(), emptyList(), sm)
+        val pedo = listOf(StepRec(java.time.Instant.ofEpochSecond(h), java.time.Instant.ofEpochSecond(h + 60), 900, false))
+        val r = buildResult(cloudInput(c, pedo, now, z), Request(d, d), "abcd")
+        assertEquals("ok", r.getJSONObject("verificari").getString("V2"))
+        val o = r.getJSONObject("zile").getJSONObject("2026-12-29")
+        assertEquals("complet", o.getString("status"))
+        assertEquals(1600L, o.getJSONObject("pasi").getLong("total"))
+        assertEquals("bicicleta_fixa", o.getJSONArray("antrenamente").getJSONObject(0).getString("tip"))
     }
 }

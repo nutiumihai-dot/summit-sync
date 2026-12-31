@@ -91,6 +91,7 @@ data class Input(
     val alarms: List<AlarmEv> = emptyList(),
     val spo2: List<Instant> = emptyList(), // doar brățara: dovadă de purtare când lipsește pulsul
     val spo2Pct: List<Spo2> = emptyList(), // doar brățara, cu valoare (pentru detaliu); gol dacă SpO2 nu e permis
+    val cloud: Boolean = false,        // date din cloudul Xiaomi, nu din Health Connect
 )
 
 data class Request(
@@ -539,7 +540,8 @@ fun buildResult(inp: Input, req: Request, cod: String): JSONObject {
     }
     if (!inp.permsOk) return stop("V0", "Lipsesc permisiuni Health Connect.")
     checks.put("V0", "ok")
-    if (!inp.bandRecent || inp.lastSync == null) return stop("V1", "Mi Fitness nu mai trimite în Health Connect. Verifică legătura din Mi Fitness → Third Party.")
+    if (!inp.bandRecent || inp.lastSync == null) return stop("V1", if (inp.cloud) "Nicio dată de la brățară în cloudul Xiaomi în ultimele 72 h. Sincronizează brățara în Mi Fitness, apoi „Sync with the cloud”."
+        else "Mi Fitness nu mai trimite în Health Connect. Verifică legătura din Mi Fitness → Third Party.")
     checks.put("V1", "ok")
     val ls = inp.lastSync
     res.put("sincronizatPana", iso(ls, z))
@@ -605,7 +607,7 @@ fun buildResult(inp: Input, req: Request, cod: String): JSONObject {
         checks.put("V5", "fără puls ${lastHr?.let { "după ${iso(it, z)}" } ?: "în ultimele 72 h"}")
         avert.put("Lipsește pulsul de la brățară${lastHr?.let { " după ${it.atZone(z).toLocalDate().let { d -> if (d == today) "azi" else if (d == today.minusDays(1)) "ieri" else d.toString() }} ${hm(it, z)}" } ?: ""}. " +
             "Am păstrat pașii, somnul, SpO2 și antrenamentele; lipsesc pulsul de repaus, plimbările și zonele. " +
-            "Verifică în Mi Fitness monitorizarea pulsului și legătura cu Health Connect.")
+            "Verifică în Mi Fitness monitorizarea pulsului${if (inp.cloud) "" else " și legătura cu Health Connect"}.")
     } else checks.put("V5", "ok")
     res.put("avertismente", avert)
     val verdict = if (!hrMissing && (st == null || st == "complet") && (v3 == "ok" || v3 == "nu se aplică")) "verde" else "galben"

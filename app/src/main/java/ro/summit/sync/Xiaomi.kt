@@ -62,6 +62,7 @@ object XiaomiStore {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
         XiaomiSession.of(String(c.doFinal(b, 12, b.size - 12)))
     }.getOrNull()
+    fun exists(ctx: Context) = file(ctx).exists()
     fun clear(ctx: Context) { file(ctx).delete() }
 }
 
