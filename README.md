@@ -1,8 +1,10 @@
 # Summit Sync
 
-Aplicație Android fără acces la internet: citește din Health Connect pașii, somnul și pulsul, le rezumă pe zi, verifică dacă sunt complete și le predă aplicației Summit Building.
+Aplicație Android: citește din Health Connect pașii, somnul și pulsul, le rezumă pe zi, verifică dacă sunt complete și le predă aplicației Summit Building.
 
 APK: https://github.com/nutiumihai-dot/summit-sync/releases/latest/download/summit-sync.apk
+
+Opțional, „Conectează Xiaomi” + „Test cloud” citesc aceleași date direct din cloudul Mi Fitness (API neoficial), pentru zilele când Mi Fitness nu scrie în Health Connect. Deocamdată e doar un raport; importul folosește Health Connect. Internetul e limitat la `*.xiaomi.com` și `*.mi.com`; cheia de sesiune stă criptată pe telefon (Android Keystore).
 
 ## Rezultatul (`#hc=<cod>.<payload>`)
 

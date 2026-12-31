@@ -16,6 +16,8 @@ import androidx.activity.ComponentActivity
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
@@ -51,6 +53,11 @@ class MainActivity : ComponentActivity() {
         row2.addView(btn("Pași: șterge") { stepReset(this); out.text = "Instantaneele au fost șterse." })
         row2.addView(btn("Alarme") { report = alarmLogText(this); out.text = report })
         root.addView(row2)
+        val row3 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row3.addView(btn("Conectează Xiaomi") { xiaomiConnect() })
+        row3.addView(btn("Test cloud") { xiaomiTest() })
+        row3.addView(btn("Deconectează") { XiaomiStore.clear(this); out.text = "Cheia Xiaomi a fost ștearsă de pe telefon." })
+        root.addView(row3)
         root.addView(btn("Deschide Health Connect") { openHealthConnect() })
         out = TextView(this).apply { typeface = Typeface.MONOSPACE; textSize = 11f; setTextIsSelectable(true) }
         root.addView(ScrollView(this).apply { addView(out) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -106,6 +113,43 @@ class MainActivity : ComponentActivity() {
             val g = HealthConnectClient.getOrCreate(this@MainActivity).permissionController.getGrantedPermissions()
             if (!g.containsAll(NEEDED)) { askPerms.launch(ALL_PERMS); return@launch }
             report = try { runDiagnostic(this@MainActivity) } catch (e: Exception) { "EROARE: ${e.javaClass.simpleName}: ${e.message}\n${e.stackTrace.take(6).joinToString("\n")}" }
+            out.text = report
+        }
+    }
+
+    private var xiaomiJob: Job? = null
+
+    /** Parola se scrie doar pe pagina Xiaomi, în browser; aici ajunge numai cheia de sesiune. */
+    private fun xiaomiConnect() {
+        xiaomiJob?.cancel()
+        out.text = "Pornesc conectarea…"
+        xiaomiJob = lifecycleScope.launch {
+            try {
+                val ch = Xiaomi.startLogin()
+                // linkul se poate deschide și pe alt ecran, dacă browserul telefonului nu merge
+                report = ch.loginUrl
+                out.text = "Aprobă conectarea pe pagina Xiaomi, apoi revino aici. Aștept 5 minute.\n\nDacă pagina nu merge pe telefon: „Copiază” și deschide linkul pe PC, cu Summit Sync lăsat pe ecran. Nu trimite linkul nimănui."
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ch.loginUrl))) }
+                val s = Xiaomi.waitLogin(ch)
+                XiaomiStore.save(this@MainActivity, s)
+                report = ""
+                out.text = "Conectat (server ${s.region}). Apasă „Test cloud”."
+            } catch (e: CancellationException) { throw e } catch (e: XiaomiError) {
+                report = ""; out.text = e.message
+                e.confirmUrl?.let { u -> out.append("\nConfirmă pe pagina deschisă, apoi apasă din nou „Conectează Xiaomi”."); runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } }
+            } catch (e: Exception) { report = ""; out.text = "Conectarea nu a reușit (${e.javaClass.simpleName}). Verifică internetul." }
+        }
+    }
+
+    private fun xiaomiTest() {
+        val s = XiaomiStore.load(this)
+        if (s == null) { out.text = "Apasă întâi „Conectează Xiaomi”."; return }
+        xiaomiJob?.cancel()
+        out.text = "Citesc din cloudul Xiaomi… (poate dura un minut)"
+        xiaomiJob = lifecycleScope.launch {
+            report = try { cloudReport(this@MainActivity, s) } catch (e: CancellationException) { throw e }
+                catch (e: XiaomiError) { (e.message ?: "Eroare") + if (e.auth) "\nApasă „Conectează Xiaomi”." else "" }
+                catch (e: Exception) { "EROARE: ${e.javaClass.simpleName}" }
             out.text = report
         }
     }

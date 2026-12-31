@@ -17,7 +17,7 @@ class RationaleActivity : Activity() {
 
                 Summit Sync citește din Health Connect pașii, somnul, pulsul, pulsul de repaus, variabilitatea pulsului, antrenamentele, distanța și datele înrudite ale ultimelor 14 zile.
 
-                Aplicația nu are acces la internet și nu trimite nimic nicăieri. Calculează pe telefon un rezumat pe zi și îl predă aplicației Summit Building, doar când o deschizi tu de acolo. Summit Building îl salvează în repo-ul tău privat, la „Trimite notițele”.
+                Aplicația folosește internetul doar ca să citească datele tale din cloudul Xiaomi, dacă apeși „Conectează Xiaomi”. Parola o scrii pe pagina Xiaomi, nu aici; cheia de acces rămâne criptată pe telefon. Datele din Health Connect nu pleacă pe internet. Summit Sync calculează pe telefon un rezumat pe zi și îl predă aplicației Summit Building, doar când o deschizi tu de acolo. Summit Building îl salvează în repo-ul tău privat, la „Trimite notițele”.
 
                 Mostrele brute de puls nu sunt păstrate și nu pleacă de pe telefon; pleacă doar valorile rezumate.
 
