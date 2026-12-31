@@ -93,6 +93,7 @@ data class Input(
     val spo2: List<Instant> = emptyList(), // doar brățara: dovadă de purtare când lipsește pulsul
     val spo2Pct: List<Spo2> = emptyList(), // doar brățara, cu valoare (pentru detaliu); gol dacă SpO2 nu e permis
     val cloud: Boolean = false,        // date din cloudul Xiaomi, nu din Health Connect
+    val walkMin: Map<Long, Long>? = null, // pașii pe minut din cloud (secunda minutului → pași), pentru plimbări
 )
 
 data class Request(
@@ -326,12 +327,13 @@ fun computeDay(d: LocalDate, inp: Input, merged: List<Sleep>, cutoff: Instant, s
 
     // ---- minute (pași + puls) pentru plimbări și anomalii
     val minute = minuteSteps(inp.steps, d0, d1)
-    // plimbări: pe minut din pedometrul telefonului (când telefonul a fost la el); altfel din blocurile Mi Fitness de 30 min
-    val phoneMin = minuteSteps(inp.steps.filter { !it.band }, d0, d1)
-    val exact = walksMinute(phoneMin, d0, ex)
+    // plimbări: pe minut din cloud (brățară și telefon) sau, fără cloud, din pedometrul telefonului; altfel din blocurile Mi Fitness de 30 min
+    val walkMin = inp.walkMin?.let { m -> LongArray(minute.size) { k -> m[d0.epochSecond + k * 60L] ?: 0L } }
+        ?: minuteSteps(inp.steps.filter { !it.band }, d0, d1)
+    val exact = walksMinute(walkMin, d0, ex)
     val est = walks(inp.steps.filter { it.band && it.start >= d0 && it.start < d1 && !suspectRec(it) }, ex).filter { (a, b, _) -> exact.none { overlap(it.first, it.second, a, b) > 0 } }
     val suspIv = susp.map { d0.plusSeconds(it * 1800L) to d0.plusSeconds(it * 1800L + 1800L) }
-    val wl = exact.map { (a, b) -> Triple(a, b, stepsBetween(phoneMin, d0, a, b)) to false } + est.map { it to true }
+    val wl = exact.map { (a, b) -> Triple(a, b, stepsBetween(walkMin, d0, a, b)) to false } + est.map { it to true }
     o.put("plimbari", JSONArray(wl.sortedBy { it.first.first }.map { (w, isEst) ->
         val (a, b, n) = w
         val s = inp.hr.filter { it.t >= a && it.t < b }

@@ -148,7 +148,8 @@ fun cloudInput(c: CloudData, hcPhone: List<StepRec>, now: Instant, z: ZoneId, al
     }
     val hr = (c.hr + hcHr.filter { h -> ex.any { h.t >= it.start && h.t <= it.end } }).distinctBy { it.t }.sortedBy { it.t }
     return Input(z, now, true, c.last != null && c.last >= now.minusSeconds(72 * 3600), c.last, c.last, hr, c.steps.recs + hcPhone, c.sleeps, ex,
-        c.resting, alarms, c.spo2.map { it.t }, c.spo2, cloud = true)
+        c.resting, alarms, c.spo2.map { it.t }, c.spo2, cloud = true,
+        walkMin = (c.band.keys + c.phone.keys).associateWith { maxOf(c.band[it] ?: 0L, c.phone[it] ?: 0L) })
 }
 
 suspend fun loadCloudInput(ctx: Context, session: XiaomiSession, req: Request): Pair<Input, CloudData> {

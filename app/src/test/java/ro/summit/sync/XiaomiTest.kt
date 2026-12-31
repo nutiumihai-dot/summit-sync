@@ -97,4 +97,21 @@ class XiaomiTest {
         assertTrue(o2.getJSONArray("antrenamente").getJSONObject(0).has("zone"))
         assertEquals(110, o2.getJSONObject("puls").getInt("maxim"))
     }
+
+    /** 31 dec 2026: 31 min de mers pe brățară, dar pedometrul telefonului a prins doar 10 → plimbarea ieșea de 10 min. */
+    @Test fun plimbare_pasiiPeMinutDinCloud() {
+        val z = java.time.ZoneId.of("Europe/Bucharest"); val d = java.time.LocalDate.of(2026, 12, 29)
+        val d0 = d.atStartOfDay(z).toInstant().epochSecond; val now = java.time.Instant.ofEpochSecond(d0 + 90000)
+        val h = d0 + 14 * 3600 + 15 * 60
+        // un minut de pauză la mijloc (sub prag) nu rupe plimbarea; telefonul din cloud nu se adună peste brățară
+        val steps = (0 until 31).map { st("1", h + it * 60, if (it == 15) 20 else 106) } + (16 until 26).map { st("hlth.gen_a", h + it * 60, 100) }
+        val hr = (0 until 150).map { Hr(java.time.Instant.ofEpochSecond(d0 + it * 600), 70) }
+        val sm = mergeAll(perMinute(steps.filter { !it.phone }), perMinute(steps.filter { it.phone }), emptyMap(), z)
+        val c = CloudData(mapOf("steps" to steps), emptyList(), emptyMap(), hr, emptyList(), emptyList(), emptyList(), sm)
+        val pedo = (16 until 26).map { StepRec(java.time.Instant.ofEpochSecond(h + it * 60), java.time.Instant.ofEpochSecond(h + it * 60 + 60), 105, false) }
+        val w = buildResult(cloudInput(c, pedo, now, z), Request(d, d), "abcd").getJSONObject("zile").getJSONObject("2026-12-29").getJSONArray("plimbari")
+        assertEquals(1, w.length())
+        val p = w.getJSONObject(0)
+        assertEquals("14:15", p.getString("start")); assertEquals(31, p.getInt("min")); assertEquals(3200L, p.getLong("pasi")); assertFalse(p.has("est"))
+    }
 }
