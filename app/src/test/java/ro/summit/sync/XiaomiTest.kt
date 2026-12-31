@@ -68,11 +68,8 @@ class XiaomiTest {
         assertEquals(mapOf(0L to 130L, 1800L to 30L), mergeSteps(band, phone, "max30"))
         assertEquals(mapOf(0L to 150L, 1800L to 30L), mergeSteps(band, phone, "max1"))
         assertEquals(mapOf(0L to 120L, 1800L to 30L), mergeSteps(band, phone, "bratara1"))
-        val z = java.time.ZoneId.of("UTC"); val d = java.time.LocalDate.of(1970, 1, 1)
-        for ((r, n) in mapOf("max30" to 160L, "max1" to 180L, "bratara1" to 150L)) {
-            val m = bestMerge(band, phone, mapOf(d to n), z)
-            assertEquals(r, m.rule); assertEquals(0.0, m.errPct, 0.001); assertEquals(n, m.recs.sumOf { it.count })
-        }
+        val m = mergeAll(band, phone, mapOf(java.time.LocalDate.of(1970, 1, 1) to 160L), java.time.ZoneId.of("UTC"))
+        assertEquals(0.0, m.errPct, 0.001); assertEquals(160L, m.recs.sumOf { it.count })
     }
 
     /** Zi purtată integral: totalul importat = totalul Mi Fitness, fără să adune încă o dată pedometrul Android. */
@@ -82,15 +79,22 @@ class XiaomiTest {
         val h = d0 + 12 * 3600
         val steps = listOf(st("1", h, 1000), st("1", h + 60, 100), st("hlth.gen_a", h + 1800, 500))
         val hr = (0 until 150).map { Hr(java.time.Instant.ofEpochSecond(d0 + it * 600), 70) }
-        val sm = bestMerge(perMinute(steps.filter { !it.phone }), perMinute(steps.filter { it.phone }), mapOf(d to 1600L), z)
+        val sm = mergeAll(perMinute(steps.filter { !it.phone }), perMinute(steps.filter { it.phone }), mapOf(d to 1600L), z)
         val c = CloudData(mapOf("steps" to steps), listOf(xrow(JSONObject().put("sid", "1").put("key", "indoor_riding").put("time", h).put("value",
-            JSONObject().put("start_time", h).put("end_time", h + 1200).toString()))!!), mapOf(d to 1600L), hr, emptyList(), emptyList(), emptyList(), sm)
+            JSONObject().put("start_time", h).put("end_time", h + 1200).put("avg_hrm", 101).put("max_hrm", 130).toString()))!!), mapOf(d to 1600L), hr, emptyList(), emptyList(), emptyList(), sm)
         val pedo = listOf(StepRec(java.time.Instant.ofEpochSecond(h), java.time.Instant.ofEpochSecond(h + 60), 900, false))
         val r = buildResult(cloudInput(c, pedo, now, z), Request(d, d), "abcd")
         assertEquals("ok", r.getJSONObject("verificari").getString("V2"))
         val o = r.getJSONObject("zile").getJSONObject("2026-12-29")
         assertEquals("complet", o.getString("status"))
         assertEquals(1600L, o.getJSONObject("pasi").getLong("total"))
-        assertEquals("bicicleta_fixa", o.getJSONArray("antrenamente").getJSONObject(0).getString("tip"))
+        val e = o.getJSONArray("antrenamente").getJSONObject(0)
+        assertEquals("bicicleta_fixa", e.getString("tip"))
+        assertEquals(101, e.getInt("pulsMediu")); assertEquals(130, e.getInt("pulsMaxim")); assertFalse(e.has("zone"))
+        // cu pulsul des din Health Connect: medie și zone calculate; mostrele din afara antrenamentului nu intră
+        val dense = (0..20).map { Hr(java.time.Instant.ofEpochSecond(h + it * 60 + 5), 110) } + Hr(java.time.Instant.ofEpochSecond(h + 7205), 200)
+        val o2 = buildResult(cloudInput(c, pedo, now, z, hcHr = dense), Request(d, d), "abcd").getJSONObject("zile").getJSONObject("2026-12-29")
+        assertTrue(o2.getJSONArray("antrenamente").getJSONObject(0).has("zone"))
+        assertEquals(110, o2.getJSONObject("puls").getInt("maxim"))
     }
 }

@@ -2,6 +2,7 @@ package ro.summit.sync
 
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import org.json.JSONObject
 import java.time.Duration
@@ -38,14 +39,14 @@ class StepMerge(val rule: String, val errPct: Double, val blocks: Map<Long, Long
     val recs get() = blocks.filter { it.value > 0 }.map { (k, n) -> StepRec(at(k), at(k + 1800), n, true) }
 }
 
-/** Alege regula care reproduce cel mai bine totalurile zilnice din Mi Fitness, aceeași pentru toate zilele. */
-fun bestMerge(band: Map<Long, Long>, phone: Map<Long, Long>, daily: Map<LocalDate, Long>, z: ZoneId): StepMerge {
+/** Regula Mi Fitness, confirmată pe 31 dec 2026: max(brățară, telefon) pe 30 min dă exact totalul din aplicație. */
+const val STEP_RULE = "max30"
+
+fun mergeAll(band: Map<Long, Long>, phone: Map<Long, Long>, daily: Map<LocalDate, Long>, z: ZoneId): StepMerge {
     val totals = daily.filter { it.value > 0 }
-    return STEP_RULES.map { r ->
-        val m = mergeSteps(band, phone, r)
-        val err = totals.entries.sumOf { (d, n) -> kotlin.math.abs(dayTotal(m, d, z) - n) }
-        StepMerge(r, if (totals.isEmpty()) -1.0 else 100.0 * err / totals.values.sum(), m)
-    }.minByOrNull { it.errPct }!!
+    val m = mergeSteps(band, phone, STEP_RULE)
+    val err = totals.entries.sumOf { (d, n) -> kotlin.math.abs(dayTotal(m, d, z) - n) }
+    return StepMerge(STEP_RULE, if (totals.isEmpty()) 0.0 else 100.0 * err / totals.values.sum(), m)
 }
 
 fun dayTotal(m: Map<Long, Long>, d: LocalDate, z: ZoneId): Long {
@@ -124,7 +125,7 @@ suspend fun loadCloud(ctx: Context, session: XiaomiSession, from: LocalDate, now
         spo2 = wear("spo2").filter { it.v.optInt("spo2") in 50..100 }.map { Spo2(at(it.time), it.v.optInt("spo2")) }.distinctBy { it.t }.sortedBy { it.t },
         resting = wear("resting_heart_rate").filter { it.v.optInt("bpm") in 25..150 }.map { Resting(at(it.v.optLong("date_time", it.time)), it.v.optInt("bpm")) }.sortedBy { it.t },
         sleeps = xSleeps(sl),
-        steps = bestMerge(perMinute(st.filter { !it.phone }), perMinute(st.filter { it.phone }), daily, z))
+        steps = mergeAll(perMinute(st.filter { !it.phone }), perMinute(st.filter { it.phone }), daily, z))
 }
 
 /** Pedometrul telefonului rămâne din Health Connect (fără ce scrie Mi Fitness acolo), ca până acum. */
@@ -133,19 +134,28 @@ suspend fun hcPhoneSteps(ctx: Context, a: Instant, now: Instant): List<StepRec> 
         .filter { it.metadata.dataOrigin.packageName != BAND_PKG }.map { StepRec(it.startTime, it.endTime, it.count, false) }
 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
 
-fun cloudInput(c: CloudData, hcPhone: List<StepRec>, now: Instant, z: ZoneId, alarms: List<AlarmEv> = emptyList()): Input {
+/** Pulsul des din antrenamente: în cloud vin doar câteva mostre, dar Mi Fitness trimite antrenamentele în Health Connect. */
+suspend fun hcBandHr(ctx: Context, a: Instant, now: Instant): List<Hr> = try {
+    readAll(HealthConnectClient.getOrCreate(ctx), HeartRateRecord::class, a, now).filterIsInstance<HeartRateRecord>()
+        .filter { it.metadata.dataOrigin.packageName == BAND_PKG }.flatMap { r -> r.samples.map { Hr(it.time, it.beatsPerMinute.toInt()) } }
+} catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { emptyList() }
+
+fun cloudInput(c: CloudData, hcPhone: List<StepRec>, now: Instant, z: ZoneId, alarms: List<AlarmEv> = emptyList(), hcHr: List<Hr> = emptyList()): Input {
     val ex = c.sport.mapNotNull { r ->
         val x = r.v.optLong("start_time", r.time); val y = r.v.optLong("end_time")
-        if (y > x) Exercise(at(x), at(y), xSport(r.key, r.v.optInt("sport_type")), null, (r.v.optDouble("distance", 0.0) / 1000).takeIf { it > 0 }) else null
+        if (y > x) Exercise(at(x), at(y), xSport(r.key, r.v.optInt("sport_type")), if (r.key == "flexibility_training") "mobilitate" else null,
+            (r.v.optDouble("distance", 0.0) / 1000).takeIf { it > 0 }, r.v.optInt("avg_hrm").takeIf { it > 0 }, r.v.optInt("max_hrm").takeIf { it > 0 }) else null
     }
-    return Input(z, now, true, c.last != null && c.last >= now.minusSeconds(72 * 3600), c.last, c.last, c.hr, c.steps.recs + hcPhone, c.sleeps, ex,
+    val hr = (c.hr + hcHr.filter { h -> ex.any { h.t >= it.start && h.t <= it.end } }).distinctBy { it.t }.sortedBy { it.t }
+    return Input(z, now, true, c.last != null && c.last >= now.minusSeconds(72 * 3600), c.last, c.last, hr, c.steps.recs + hcPhone, c.sleeps, ex,
         c.resting, alarms, c.spo2.map { it.t }, c.spo2, cloud = true)
 }
 
 suspend fun loadCloudInput(ctx: Context, session: XiaomiSession, req: Request): Pair<Input, CloudData> {
     val z = ZoneId.systemDefault(); val now = Instant.now()
     val c = loadCloud(ctx, session, req.from, now)
-    return cloudInput(c, hcPhoneSteps(ctx, req.from.atStartOfDay(z).toInstant(), now), now, z, readAlarmLog(ctx)) to c
+    val a = req.from.atStartOfDay(z).toInstant()
+    return cloudInput(c, hcPhoneSteps(ctx, a, now), now, z, readAlarmLog(ctx), hcBandHr(ctx, a, now)) to c
 }
 
 /** Raport de test: ce are cloudul pe fiecare zi și cum ies pașii. Nu scrie nimic. */
@@ -154,13 +164,13 @@ suspend fun cloudReport(ctx: Context, s0: XiaomiSession, days: Long = 4): String
     val from = today.minusDays(days - 1)
     val c = loadCloud(ctx, s0, from, now)
     val hcPhone = hcPhoneSteps(ctx, from.atStartOfDay(z).toInstant(), now)
-    val inp = cloudInput(c, hcPhone, now, z)
+    val inp = cloudInput(c, hcPhone, now, z, hcHr = hcBandHr(ctx, from.atStartOfDay(z).toInstant(), now))
     val sb = StringBuilder("Summit Sync ${BuildConfigInfo.version(ctx)} · test cloud Xiaomi · ${iso(now, z)}\nserver: ${s0.region}\n\n")
     c.rows.forEach { (k, l) -> sb.append("$k: ${l.size}${l.maxOfOrNull { it.time }?.let { ", ultimul ${iso(at(it), z)}" } ?: ""}\n") }
     sb.append("\nregula de pași: ${c.steps.rule}, abatere ${"%.1f".format(c.steps.errPct)}% față de Mi Fitness\n")
     c.sport.forEach { r ->
         val x = r.v.optLong("start_time", r.time); val y = r.v.optLong("end_time")
-        sb.append("antrenament ${iso(at(x), z)}, ${r.v.optLong("duration") / 60} min, ${r.key}/${r.v.optInt("sport_type")} → ${exName(xSport(r.key, r.v.optInt("sport_type")))}, ${c.hr.count { it.t.epochSecond in x..y }} mostre de puls\n")
+        sb.append("antrenament ${iso(at(x), z)}, ${r.v.optLong("duration") / 60} min, ${r.key}/${r.v.optInt("sport_type")} → ${exName(xSport(r.key, r.v.optInt("sport_type")))}, puls: ${c.hr.count { it.t.epochSecond in x..y }} mostre în cloud, ${inp.hr.count { it.t.epochSecond in x..y }} cu Health Connect\n")
     }
     val merged = mergeSleeps(c.sleeps)
     sb.append("ultima mostră de la brățară: ${c.last?.let { iso(it, z) } ?: "niciuna"}\n")

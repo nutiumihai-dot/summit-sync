@@ -18,7 +18,8 @@ data class Hr(val t: Instant, val bpm: Int)
 data class StepRec(val start: Instant, val end: Instant, val count: Long, val band: Boolean)
 data class Stage(val start: Instant, val end: Instant, val type: Int)
 data class Sleep(val start: Instant, val end: Instant, val stages: List<Stage> = emptyList())
-data class Exercise(val start: Instant, val end: Instant, val type: Int, val title: String?, val km: Double?)
+data class Exercise(val start: Instant, val end: Instant, val type: Int, val title: String?, val km: Double?,
+    val avg: Int? = null, val max: Int? = null) // rezumatul brățării (doar din cloud)
 data class Resting(val t: Instant, val bpm: Int)
 data class Spo2(val t: Instant, val pct: Int)
 /** O linie din jurnalul alarmelor: la momentul t, următoarea alarmă programată era `next`. */
@@ -310,7 +311,10 @@ fun computeDay(d: LocalDate, inp: Input, merged: List<Sleep>, cutoff: Instant, s
         val j = JSONObject().put("tip", exName(e.type)).put("start", hm(e.start, z)).put("min", mins(e.start, e.end))
         e.title?.let { j.put("titlu", it) }
         e.km?.let { j.put("km", (it * 100).roundToInt() / 100.0) }
-        if (s.isNotEmpty()) {
+        // mostre prea rare pentru medie și zone: folosim rezumatul făcut de brățară
+        if (e.avg != null && s.size * 2 < mins(e.start, e.end)) {
+            j.put("pulsMediu", e.avg); e.max?.let { j.put("pulsMaxim", it) }
+        } else if (s.isNotEmpty()) {
             j.put("pulsMediu", s.sumOf { it.bpm } / s.size).put("pulsMaxim", s.maxOf { it.bpm })
             j.put("zone", zones(s))
         }
